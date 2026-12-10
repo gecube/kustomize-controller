@@ -32,6 +32,7 @@ import (
 	celtypes "github.com/google/cel-go/common/types"
 	"github.com/opencontainers/go-digest"
 	corev1 "k8s.io/api/core/v1"
+	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -40,6 +41,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	kerrors "k8s.io/apimachinery/pkg/util/errors"
+	"k8s.io/apimachinery/pkg/util/wait"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
@@ -168,6 +170,12 @@ func (r *KustomizationReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 		// Patch finalizers, status and conditions.
 		if err := r.finalizeStatus(ctx, obj, patcher); err != nil {
 			retErr = kerrors.NewAggregate([]error{retErr, err})
+		} else if err := wait.PollUntilContextTimeout(context.Background(), time.Second, 10*time.Second, true,
+			r.waitForInventoryCacheSync(obj)); err != nil {
+			// Wait for the cache to hold the patched inventory. A reconcile
+			// that starts right after this one, because an event arrived
+			// while it ran, would otherwise read the previous inventory.
+			log.Error(err, "failed to wait for object to sync in-cache after patching")
 		}
 
 		// Record Prometheus metrics.
@@ -1405,6 +1413,23 @@ func (r *KustomizationReconciler) event(obj *kustomizev1.Kustomization,
 	}
 
 	r.EventRecorder.AnnotatedEventf(obj, src, metadata, eventType, reason, action.String(), "%s", msg)
+}
+
+// waitForInventoryCacheSync returns a function that reports whether the cache
+// backing the client holds the status.inventory of the given Kustomization.
+// Like waiting for the history in helm-controller, this is a trade-off
+// between not caching at all and a slight delay after the inventory changes.
+func (r *KustomizationReconciler) waitForInventoryCacheSync(obj *kustomizev1.Kustomization) wait.ConditionWithContextFunc {
+	return func(ctx context.Context) (bool, error) {
+		cached := &kustomizev1.Kustomization{}
+		if err := r.Get(ctx, client.ObjectKeyFromObject(obj), cached); err != nil {
+			if apierrors.IsNotFound(err) {
+				return true, nil
+			}
+			return false, err
+		}
+		return apiequality.Semantic.DeepEqual(obj.Status.Inventory, cached.Status.Inventory), nil
+	}
 }
 
 func (r *KustomizationReconciler) finalizeStatus(ctx context.Context,
