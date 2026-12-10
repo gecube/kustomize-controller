@@ -142,8 +142,12 @@ func (r *KustomizationReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 	log := ctrl.LoggerFrom(ctx)
 	reconcileStart := time.Now()
 
+	// Read the object from the API server. Right after a reconcile, the
+	// informer cache can still hold the status from before its last patch,
+	// and a status.inventory read from there misses the objects that the
+	// reconcile applied: they would never be pruned or finalized.
 	obj := &kustomizev1.Kustomization{}
-	if err := r.Get(ctx, req.NamespacedName, obj); err != nil {
+	if err := r.APIReader.Get(ctx, req.NamespacedName, obj); err != nil {
 		if apierrors.IsNotFound(err) && r.Metrics.MetricsRecorder != nil {
 			// The deferred recording below is not registered when the object is
 			// already gone, so delete any existing duration series for it.

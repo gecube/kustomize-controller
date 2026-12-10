@@ -180,7 +180,7 @@ func TestMain(m *testing.M) {
 			StatusManager:                fmt.Sprintf("gotk-%s", controllerName),
 			Client:                       testEnv,
 			Mapper:                       testEnv.GetRESTMapper(),
-			APIReader:                    testEnv,
+			APIReader:                    testEnv.GetAPIReader(),
 			EventRecorder:                createMockEventRecorder(testEnv, controllerName),
 			Metrics:                      testMetricsH,
 			DependencyRequeueInterval:    2 * time.Second,

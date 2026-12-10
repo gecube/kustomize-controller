@@ -130,6 +130,7 @@ func TestKustomizationReconciler_deleteBeforeFinalizer(t *testing.T) {
 
 	r := &KustomizationReconciler{
 		Client:        k8sClient,
+		APIReader:     k8sClient,
 		EventRecorder: events.NewFakeRecorder(32, true),
 	}
 	// NOTE: Only a real API server responds with an error in this scenario.
