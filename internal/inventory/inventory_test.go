@@ -26,6 +26,8 @@ import (
 	. "github.com/onsi/gomega"
 
 	"github.com/fluxcd/cli-utils/pkg/object"
+
+	kustomizev1 "github.com/fluxcd/kustomize-controller/api/v1"
 )
 
 func Test_Inventory(t *testing.T) {
@@ -91,6 +93,29 @@ func Test_Inventory(t *testing.T) {
 	t.Run("merge is nil-safe", func(t *testing.T) {
 		Merge(nil, nil)
 		Merge(inv1, nil)
+	})
+
+	t.Run("merge change set adds the objects that are not tracked", func(t *testing.T) {
+		// inv1 is the inventory before a failed apply, set2 the entries
+		// that the apply stages created before the error.
+		merged := New()
+		merged.Entries = append(merged.Entries, inv1.Entries...)
+		MergeChangeSet(merged, set2)
+
+		ids := make(map[string]bool)
+		for _, e := range append(append([]kustomizev1.ResourceRef{}, inv1.Entries...), inv2.Entries...) {
+			ids[e.ID] = true
+		}
+		g.Expect(len(merged.Entries)).To(BeIdenticalTo(len(ids)))
+
+		// Idempotent: a second call must not duplicate entries.
+		MergeChangeSet(merged, set2)
+		g.Expect(len(merged.Entries)).To(BeIdenticalTo(len(ids)))
+	})
+
+	t.Run("merge change set is nil-safe", func(t *testing.T) {
+		MergeChangeSet(nil, set1)
+		MergeChangeSet(inv1, nil)
 	})
 }
 

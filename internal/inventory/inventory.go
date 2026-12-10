@@ -51,6 +51,30 @@ func AddChangeSet(inv *kustomizev1.ResourceInventory, set *ssa.ChangeSet) error 
 	return nil
 }
 
+// MergeChangeSet adds the entries of the given change set to the inventory.
+// An entry whose object is already in the inventory updates its version.
+func MergeChangeSet(inv *kustomizev1.ResourceInventory, set *ssa.ChangeSet) {
+	if inv == nil || set == nil {
+		return
+	}
+	index := make(map[string]int, len(inv.Entries))
+	for i, e := range inv.Entries {
+		index[e.ID] = i
+	}
+	for _, entry := range set.Entries {
+		id := entry.ObjMetadata.String()
+		if i, ok := index[id]; ok {
+			inv.Entries[i].Version = entry.GroupVersion
+			continue
+		}
+		inv.Entries = append(inv.Entries, kustomizev1.ResourceRef{
+			ID:      id,
+			Version: entry.GroupVersion,
+		})
+		index[id] = len(inv.Entries) - 1
+	}
+}
+
 // Merge appends the given objects to the inventory unless they already exist.
 // Used to re-track resources whose prune was rejected by the apiserver
 // (e.g. by an admission webhook) so that subsequent reconciles retry the
